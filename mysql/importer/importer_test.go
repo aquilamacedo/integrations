@@ -27,3 +27,28 @@ func TestNewAcceptsOrdinaryDatabase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "my_app", imp.Database)
 }
+
+func TestNew_SSLModeValidationBoundary(t *testing.T) {
+	cfg := map[string]string{"ssl_mode": "required", "ssl_cert_data": "fake-cert"}
+	conn, err := mysqlconn.ParseConnConfig(false, cfg)
+	require.NoError(t, err)
+	tmpCert := conn.SSLCert
+	require.FileExists(t, tmpCert)
+	conn.ExpectedFlavor = "mariadb"
+
+	_, err = New("mysql+mariadb", conn, cfg)
+	require.ErrorContains(t, err, "not supported for MariaDB")
+	require.NotContains(t, err.Error(), "preferred")
+	require.NoFileExists(t, tmpCert)
+
+	okCfg := map[string]string{"ssl_mode": "verify_identity", "ssl_ca_data": "fake-ca"}
+	okConn, err := mysqlconn.ParseConnConfig(false, okCfg)
+	require.NoError(t, err)
+	tmpCA := okConn.SSLCA
+	require.FileExists(t, tmpCA)
+	okConn.ExpectedFlavor = "mariadb"
+	imp, err := New("mysql+mariadb", okConn, okCfg)
+	require.NoError(t, err)
+	require.NoError(t, imp.Close(t.Context()))
+	require.NoFileExists(t, tmpCA)
+}

@@ -26,7 +26,8 @@ type ConnConfig struct {
 	Username string
 	Password string
 	// SSLMode controls the client TLS policy.
-	// Accepted values: disabled, preferred, required, verify_ca, verify_identity.
+	// MySQL: disabled, preferred, required, verify_ca, verify_identity.
+	// MariaDB: disabled, preferred, verify_identity (requires SSLCA).
 	SSLMode string
 	SSLCert string
 	SSLKey  string
@@ -124,13 +125,6 @@ func ParseConnConfig(proxy bool, config map[string]string) (ConnConfig, error) {
 		cc.Password = v
 	}
 	if v := config["ssl_mode"]; v != "" {
-		valid := map[string]bool{
-			"disabled": true, "preferred": true, "required": true,
-			"verify_ca": true, "verify_identity": true,
-		}
-		if !valid[strings.ToLower(v)] {
-			return cc, fmt.Errorf("invalid ssl_mode %q: must be one of disabled, preferred, required, verify_ca, verify_identity", v)
-		}
 		cc.SSLMode = v
 	}
 	for _, p := range []sslFileParam{
@@ -166,6 +160,10 @@ func ParseConnConfig(proxy bool, config map[string]string) (ConnConfig, error) {
 
 	// We are in a Google Cloud environment, attempt to use gcloud-sql-proxy
 	if proxy {
+		if err := cc.Validate(); err != nil {
+			cc.Cleanup()
+			return cc, err
+		}
 		port, err := setupCloudSqlProxy(cc)
 		if err != nil {
 			return cc, err
@@ -277,6 +275,37 @@ func DatabaseFromConfig(config map[string]string) string {
 	return ""
 }
 
+// Validate checks that connection options are compatible with ExpectedFlavor.
+func (cc *ConnConfig) Validate() error {
+	if cc.SSLMode == "" {
+		return nil
+	}
+	mode := strings.ToLower(cc.SSLMode)
+	if cc.ExpectedFlavor == "mariadb" {
+		switch mode {
+		case "disabled", "preferred":
+			return nil
+		case "verify_identity":
+			if cc.SSLCA == "" {
+				return fmt.Errorf("ssl_mode %q for MariaDB requires ssl_ca or ssl_ca_data", cc.SSLMode)
+			}
+			return nil
+		case "required":
+			return fmt.Errorf("ssl_mode %q is not supported for MariaDB: use verify_identity with ssl_ca or ssl_ca_data to require TLS", cc.SSLMode)
+		case "verify_ca":
+			return fmt.Errorf("ssl_mode %q is not supported for MariaDB: clients always verify the server hostname; use verify_identity with ssl_ca or ssl_ca_data", cc.SSLMode)
+		default:
+			return fmt.Errorf("invalid ssl_mode %q for MariaDB: must be one of disabled, preferred, verify_identity", cc.SSLMode)
+		}
+	}
+	switch mode {
+	case "disabled", "preferred", "required", "verify_ca", "verify_identity":
+		return nil
+	default:
+		return fmt.Errorf("invalid ssl_mode %q: must be one of disabled, preferred, required, verify_ca, verify_identity", cc.SSLMode)
+	}
+}
+
 // Args returns the connection flags common to all CLI tools (host, port, user, SSL).
 // The password is excluded; use PasswordFileArg instead.
 func (cc *ConnConfig) Args() []string {
@@ -284,7 +313,7 @@ func (cc *ConnConfig) Args() []string {
 	if cc.Username != "" {
 		args = append(args, "-u", cc.Username)
 	}
-	if cc.SSLMode != "" {
+	if cc.SSLMode != "" && cc.ExpectedFlavor != "mariadb" {
 		args = append(args, "--ssl-mode="+cc.SSLMode)
 	}
 	if cc.SSLCert != "" {
@@ -295,6 +324,17 @@ func (cc *ConnConfig) Args() []string {
 	}
 	if cc.SSLCA != "" {
 		args = append(args, "--ssl-ca="+cc.SSLCA)
+	}
+	if cc.SSLMode != "" && cc.ExpectedFlavor == "mariadb" {
+		// Append after --ssl-{ca,cert,key}, which imply --ssl in MariaDB clients.
+		switch strings.ToLower(cc.SSLMode) {
+		case "disabled":
+			args = append(args, "--skip-ssl")
+		case "preferred":
+			args = append(args, "--ssl", "--skip-ssl-verify-server-cert")
+		case "verify_identity":
+			args = append(args, "--ssl", "--ssl-verify-server-cert")
+		}
 	}
 	return args
 }
@@ -417,6 +457,14 @@ func sslModeToTLS(mode string) string {
 // string; MySQL never does. Returns a clear, actionable error on mismatch so
 // the user knows which protocol to use instead of getting a cryptic dump error.
 func (cc *ConnConfig) CheckFlavor(ctx context.Context, expectedFlavor string) error {
+	if cc.ExpectedFlavor == "" && expectedFlavor != "" {
+		c := *cc
+		c.ExpectedFlavor = expectedFlavor
+		cc = &c
+	}
+	if err := cc.Validate(); err != nil {
+		return err
+	}
 	pwArg, cleanup, err := cc.PasswordFileArg()
 	if err != nil {
 		return err
@@ -446,6 +494,9 @@ func (cc *ConnConfig) CheckFlavor(ctx context.Context, expectedFlavor string) er
 
 // Ping checks connectivity and, when ExpectedFlavor is set, rejects a server of the wrong type.
 func (cc *ConnConfig) Ping(ctx context.Context) error {
+	if err := cc.Validate(); err != nil {
+		return err
+	}
 	pwArg, cleanup, err := cc.PasswordFileArg()
 	if err != nil {
 		return err

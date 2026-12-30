@@ -27,6 +27,13 @@ type Exporter struct {
 // New constructs an Exporter. conn.ClientBin must be set by the caller.
 // flavor is verified against the live server at the start of Export.
 func New(proto string, conn mysqlconn.ConnConfig, config map[string]string, flavor string) (*Exporter, error) {
+	if conn.ExpectedFlavor == "" {
+		conn.ExpectedFlavor = flavor
+	}
+	if err := conn.Validate(); err != nil {
+		conn.Cleanup()
+		return nil, err
+	}
 	exp := &Exporter{
 		proto:          proto,
 		conn:           conn,

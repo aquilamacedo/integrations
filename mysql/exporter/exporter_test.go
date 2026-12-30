@@ -56,3 +56,19 @@ func TestRestoreSQLAcceptsOrdinaryRecordName(t *testing.T) {
 	require.Error(t, err, "want the missing-binary error")
 	require.NotContains(t, err.Error(), "invalid database name")
 }
+
+func TestNew_SSLModeValidationBoundary(t *testing.T) {
+	cfg := map[string]string{"ssl_mode": "verify_ca", "ssl_ca_data": "fake-ca"}
+	conn, err := mysqlconn.ParseConnConfig(false, cfg)
+	require.NoError(t, err)
+	tmpCA := conn.SSLCA
+	require.FileExists(t, tmpCA)
+
+	_, err = New("mysql+mariadb", conn, cfg, "mariadb")
+	require.ErrorContains(t, err, "not supported for MariaDB")
+	require.NoFileExists(t, tmpCA)
+
+	exp, err := New("mysql+mariadb", mysqlconn.ConnConfig{SSLMode: "disabled", ExpectedFlavor: "mariadb"}, nil, "mariadb")
+	require.NoError(t, err)
+	require.NoError(t, exp.Close(t.Context()))
+}

@@ -74,8 +74,8 @@
     },
     "ssl_mode": {
       "type": "string",
-      "enum": ["disabled", "preferred", "required", "verify_ca", "verify_identity"],
-      "description": "SSL/TLS mode for the connection (--ssl-mode). Default: not set (server decides)."
+      "enum": ["disabled", "preferred", "verify_identity"],
+      "description": "SSL/TLS mode for MariaDB: disabled (--skip-ssl), preferred (--ssl --skip-ssl-verify-server-cert; permits plaintext fallback), verify_identity (--ssl --ssl-verify-server-cert; requires ssl_ca or ssl_ca_data). Default: not set (mariadb client default)."
     },
     "ssl_cert": {
       "type": "string",

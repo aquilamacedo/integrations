@@ -143,7 +143,7 @@ corresponding URI component when both are provided.
 | `no_create_info`     | boolean | `false`  | Dump data only, no DDL (`--no-create-info`) |
 | `no_tablespaces`     | boolean | `true`   | Suppress tablespace statements (`--no-tablespaces`) |
 | `hex_blob`           | boolean | `false`  | Encode BINARY/BLOB columns as hex (`--hex-blob`) |
-| `ssl_mode`           | string  | —        | TLS mode: `disabled`, `preferred`, `required`, `verify_ca`, `verify_identity` |
+| `ssl_mode`           | string  | —        | TLS mode: MySQL supports `disabled`, `preferred`, `required`, `verify_ca`, `verify_identity`; MariaDB supports `disabled`, `preferred`, `verify_identity` (requires `ssl_ca`/`ssl_ca_data`) |
 | `ssl_cert`           | string  | —        | Path to client SSL certificate (PEM) |
 | `ssl_cert_data`      | string  | —        | Inline PEM content of the client SSL certificate. Alternative to `ssl_cert` |
 | `ssl_key`            | string  | —        | Path to client SSL private key (PEM) |
@@ -404,6 +404,14 @@ plakar source add mydb \
    ssl_cert=/etc/ssl/mariadb/client-cert.pem \
    ssl_key=/etc/ssl/mariadb/client-key.pem"
 ```
+
+For `mysql+mariadb://`, `ssl_mode` maps to native MariaDB CLI flags:
+`disabled` (`--skip-ssl`), `preferred` (`--ssl --skip-ssl-verify-server-cert`,
+which permits plaintext fallback if the server does not offer TLS), and
+`verify_identity` (`--ssl --ssl-verify-server-cert`, requiring `ssl_ca` or
+`ssl_ca_data`). `required` and `verify_ca` are rejected because MariaDB clients
+cannot enforce TLS without certificate verification and always verify the server
+hostname when certificate verification is enabled.
 
 ## Development
 

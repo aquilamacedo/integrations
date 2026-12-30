@@ -53,6 +53,11 @@ func New(proto string, conn mysqlconn.ConnConfig, config map[string]string) (*Im
 		return b, nil
 	}
 
+	if err := conn.Validate(); err != nil {
+		conn.Cleanup()
+		return nil, err
+	}
+
 	imp := &Importer{
 		Proto:    proto,
 		Conn:     conn,
